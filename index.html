@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Orange Vocab - 模式切換增強版</title>
+    
+    <link rel="manifest" href="manifest.json">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <meta name="apple-mobile-web-app-title" content="Orange Vocab">
+    <link rel="apple-touch-icon" href="icon.png">
+
+    <style>
+        :root { 
+            --primary: #FFA500; --bg: #fdfcfb; --text: #333; 
+            --card-face: #ffffff; --list-item-bg: #ffffff;
+            --fav: #f1c40f; --input-bg: #ffffff; --border: #ddd;
+            --modal-bg: rgba(0,0,0,0.7);
+        }
+        body.dark-mode {
+            --bg: #000000; --text: #eeeeee; --card-face: #1a1a1a;
+            --list-item-bg: #111111; --input-bg: #2a2a2a; --border: #444;
+        }
+        body { font-family: sans-serif; background: var(--bg); display: flex; flex-direction: column; align-items: center; padding: 20px; color: var(--text); transition: 0.3s; margin: 0; }
+        .section { display: none; width: 100%; max-width: 450px; }
+        .active { display: block; }
+
+        ruby { ruby-align: center; }
+        rt { font-size: 0.55em; color: var(--primary); font-weight: normal; }
+
+        input, select, button, textarea { padding: 12px; margin: 8px 0; width: 100%; box-sizing: border-box; border-radius: 10px; border: 1px solid var(--border); font-size: 16px; background: var(--input-bg); color: var(--text); }
+        button { background: var(--primary); color: white; border: none; font-weight: bold; cursor: pointer; }
+        .nav-btn { width: auto; background: #555; margin: 3px; padding: 8px 14px; font-size: 14px; }
+        .active-nav { background: var(--primary) !important; }
+        nav { margin-bottom: 20px; display: flex; flex-wrap: wrap; justify-content: center; }
+        
+        .list-item { background: var(--list-item-bg); padding: 15px; margin: 10px 0; border-radius: 10px; border-left: 6px solid var(--primary); box-shadow: 0 2px 5px rgba(0,0,0,0.1); position: relative; }
+        .tag-badge { background: var(--primary); color: white; padding: 2px 8px; border-radius: 5px; font-size: 11px; margin-right: 4px; display: inline-block; }
+        .fav-star { font-size: 24px; cursor: pointer; color: #ccc; position: absolute; right: 15px; top: 15px; }
+        .fav-star.is-fav { color: var(--fav); }
+
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: var(--modal-bg); z-index: 1000; justify-content: center; align-items: center; }
+        .modal-content { background: var(--bg); padding: 20px; border-radius: 15px; width: 90%; max-width: 400px; text-align: center; }
+        
+        #bulk-area { display: none; }
+        .mode-toggle { background: #eee; color: #333; font-size: 12px; padding: 5px; margin-bottom: 10px; }
+        body.dark-mode .mode-toggle { background: #333; color: #ccc; }
+
+        /* 測驗專用樣式 */
+        .quiz-mode-selector { display: flex; gap: 5px; margin-bottom: 15px; }
+        .quiz-mode-selector button { padding: 6px; font-size: 13px; background: #888; }
+        .quiz-mode-selector button.active-mode { background: var(--primary); }
+        .choice-btn { background: var(--input-bg); color: var(--text); border: 2px solid var(--primary); margin: 5px 0; text-align: left; padding: 15px; transition: 0.2s; font-size: 18px; }
+        .choice-btn:hover:not(:disabled) { background: var(--primary); color: white; }
+        .choice-btn:disabled { opacity: 0.7; cursor: not-allowed; }
+        
+        /* 解答區塊 */
+        #quiz-hint-box { margin-top: 15px; padding: 10px; background: rgba(255,165,0,0.1); border-radius: 10px; font-size: 14px; text-align: left; display: none; border: 1px dashed var(--primary); }
+    </style>
+</head>
+<body>
+
+    <div style="width: 100%; max-width: 450px; display: flex; justify-content: space-between; align-items: center;">
+        <h2 style="color: var(--primary);">Orange Vocab</h2>
+        <button onclick="toggleDarkMode()" style="width: auto; padding: 5px 10px; font-size: 12px;">🌓 主題</button>
+    </div>
+
+    <nav>
+        <button id="nav-add" class="nav-btn active-nav" onclick="showSection('add')">新增</button>
+        <button id="nav-list" class="nav-btn" onclick="showSection('list'); renderList();">清單</button>
+        <button id="nav-flash" class="nav-btn" onclick="showSection('flashcard'); prepareFlashcardSetup();">單字卡</button>
+        <button id="nav-quiz" class="nav-btn" onclick="startQuiz()">測驗</button>
+    </nav>
+
+    <div id="add-section" class="section active">
+        <button class="mode-toggle" onclick="toggleInputMode()">🔄 切換模式 (單筆 / 大量匯入)</button>
+        <div id="single-area">
+            <input type="hidden" id="edit-id">
+            <input type="text" id="in-word" placeholder="單字(假名)">
+            <input type="text" id="in-mean" placeholder="中文意思">
+            <input type="text" id="in-example" placeholder="例句">
+            <input type="text" id="in-tags" list="tag-suggestions" placeholder="標籤">
+            <button onclick="saveWord()">儲存</button>
+        </div>
+        <div id="bulk-area">
+            <textarea id="bulk-input" rows="8" placeholder="單字(假名)/意思/例句/標籤..."></textarea>
+            <button onclick="saveBulkWords()">開始大量匯入</button>
+        </div>
+        <datalist id="tag-suggestions"></datalist>
+        <button id="cancel-edit" style="background:#888; display:none;" onclick="resetForm()">取消編輯</button>
+    </div>
+
+    <div id="list-section" class="section">
+        <div style="display:flex; gap:5px; margin-bottom:10px;">
+            <select id="list-tag-filter" onchange="renderList()"><option value="all">所有標籤</option></select>
+            <select id="list-sort-filter" onchange="renderList()"><option value="time-desc">最新時間</option><option value="fav-only">⭐ 收藏</option></select>
+        </div>
+        <button style="background:#4a90e2; font-size:14px;" onclick="openExportModal()">📤 一鍵備份/匯出全部</button>
+        <div id="vocab-list"></div>
+    </div>
+
+    <div id="flashcard-section" class="section">
+        <div id="flash-setup">
+            <select id="flash-tag-select"></select>
+            <button onclick="startFlashcard()">開始複習</button>
+        </div>
+        <div id="flash-display" style="display:none;">
+            <div id="flash-progress" style="font-size: 14px; color: var(--primary); margin-bottom: 5px;"></div>
+            <div class="card-container" onclick="this.children[0].classList.toggle('flipped')">
+                <div class="card" id="main-card">
+                    <div class="card-face" id="card-front" style="font-size: 28px;"></div>
+                    <div class="card-face card-back">
+                        <div id="card-back-text" style="font-size:24px;"></div>
+                        <div id="card-example" style="font-size:14px; margin-top:15px; color:#888;"></div>
+                    </div>
+                </div>
+            </div>
+            <button onclick="nextCard()">下一個</button>
+            <button style="background:#888; margin-top:10px;" onclick="prepareFlashcardSetup()">返回</button>
+        </div>
+    </div>
+
+    <div id="quiz-section" class="section">
+        
+        <div id="quiz-setup">
+            <p>選擇測驗範圍：</p>
+            <select id="quiz-tag-select"></select>
+            <button onclick="initQuiz()">開始測驗</button>
+        </div>
+
+        <div id="quiz-active" style="display:none;">
+            <div id="quiz-progress" style="font-size: 14px; color: var(--primary); margin-bottom: 5px;"></div>
+            <div class="quiz-mode-selector">
+                <button id="mode-blank" class="active-mode" onclick="changeQuizMode('blank')">填空模式</button>
+                <button id="mode-choice" onclick="changeQuizMode('choice')">四選一模式</button>
+            </div>
+            
+            <div id="quiz-box" style="background:var(--card-face); padding:20px; border-radius:15px; border:2px solid var(--primary);">
+                <p id="quiz-q" style="font-weight:bold; font-size: 20px; margin-bottom: 20px; line-height: 1.6;"></p>
+                
+                <div id="quiz-blank-ui">
+                    <input type="text" id="quiz-input" placeholder="輸入漢字或假名">
+                    <button onclick="checkBlankAnswer()">檢查答案</button>
+                    <p id="quiz-feedback" style="text-align:center; font-weight:bold; margin-top:15px;"></p>
+                    <button id="quiz-next" style="display:none; background:#4CAF50" onclick="nextQuizQuestion()">下一題</button>
+                </div>
+
+                <div id="quiz-choice-ui" style="display:none;">
+                    <div id="choice-container" style="display:flex; flex-direction:column;"></div>
+                </div>
+
+                <button id="quiz-hint-btn" style="background:#666; font-size:14px; margin-top:10px;" onclick="showQuizHint()">💡 解答</button>
+                <div id="quiz-hint-box"></div>
+            </div>
+        </div>
+
+        <div id="quiz-result" style="display:none; text-align:center; padding:20px;">
+            <h3 style="color:var(--primary);">測驗結束！</h3>
+            <p style="font-size:24px; font-weight:bold; margin: 20px 0;" id="quiz-score-text"></p>
+            <button onclick="startQuiz()">再測驗一次</button>
+        </div>
+    </div>
+
+    <div id="export-modal" class="modal">
+        <div class="modal-content">
+            <textarea id="export-text" rows="10" readonly></textarea>
+            <button onclick="copyExportText()">📋 一鍵複製內容</button>
+            <button style="background:#888; margin-top:5px;" onclick="closeExportModal()">關閉</button>
+        </div>
+    </div>
+
+<script>
+    let vocabData = JSON.parse(localStorage.getItem('orange_v6')) || [];
+    let flashItems = [];
+    let flashIdx = 0;
+    
+    // 測驗專用變數
+    let quizMode = 'blank';
+    let quizPool = [];
+    let quizIdx = 0;
+    let quizCorrectCount = 0;
+    let currentQuizItem = null;
+    let currentChoices = []; // 存儲當前選項
+    let isFirstTry = true;
+
+    function formatRuby(text) { if (!text) return ""; return text.replace(/([^\x00-\x7F\s]+)[\(（]([^\x00-\x7F\s]+)[\)）]/g, '<ruby>$1<rt>$2</rt></ruby>'); }
+    function stripToKanji(text) { return text.replace(/[\(（]([^\x00-\x7F\s]+)[\)）]/g, ''); }
+    function stripToKana(text) { const match = text.match(/[\(（]([^\x00-\x7F\s]+)[\)）]/); return match ? match[1] : text; }
+
+    function toggleDarkMode() { const isDark = document.body.classList.toggle('dark-mode'); localStorage.setItem('theme', isDark ? 'dark' : 'light'); }
+    if(localStorage.getItem('theme') === 'dark') document.body.classList.add('dark-mode');
+
+    function showSection(id) {
+        document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active-nav'));
+        document.getElementById(id + '-section').classList.add('active');
+        document.getElementById('nav-' + id).classList.add('active-nav');
+    }
+
+    // --- 測驗功能區塊 ---
+    function startQuiz() {
+        showSection('quiz');
+        document.getElementById('quiz-setup').style.display = 'block';
+        document.getElementById('quiz-active').style.display = 'none';
+        document.getElementById('quiz-result').style.display = 'none';
+        updateDropdowns();
+    }
+
+    function initQuiz() {
+        const tag = document.getElementById('quiz-tag-select').value;
+        let eligible = tag === 'all' ? vocabData : vocabData.filter(i => i.tags.includes(tag));
+        eligible = eligible.filter(i => i.example && i.example.trim() !== "");
+        
+        if(eligible.length < 1) return alert("該範圍內沒有帶有「例句」的單字！");
+        
+        quizPool = [...eligible].sort(() => Math.random() - 0.5);
+        quizIdx = 0;
+        quizCorrectCount = 0;
+        
+        document.getElementById('quiz-setup').style.display = 'none';
+        document.getElementById('quiz-active').style.display = 'block';
+        
+        generateQuiz();
+    }
+
+    function changeQuizMode(mode) {
+        quizMode = mode;
+        document.getElementById('mode-blank').classList.toggle('active-mode', mode === 'blank');
+        document.getElementById('mode-choice').classList.toggle('active-mode', mode === 'choice');
+        isFirstTry = true; 
+        generateQuiz(); 
+    }
+
+    function generateQuiz() {
+        if (quizIdx >= quizPool.length) {
+            document.getElementById('quiz-active').style.display = 'none';
+            document.getElementById('quiz-result').style.display = 'block';
+            document.getElementById('quiz-score-text').innerText = `答對題數：${quizCorrectCount} / 總題數：${quizPool.length}`;
+            return;
+        }
+
+        currentQuizItem = quizPool[quizIdx];
+        isFirstTry = true;
+        
+        // 重置解答區
+        document.getElementById('quiz-hint-box').style.display = 'none';
+        document.getElementById('quiz-hint-box').innerHTML = "";
+
+        document.getElementById('quiz-progress').innerText = `題數：${quizIdx + 1} / ${quizPool.length}`;
+        
+        // 修復：使用 innerHTML 並加上 formatRuby，解決例句假名顯示問題
+        document.getElementById('quiz-q').innerHTML = formatRuby(currentQuizItem.blanked);
+        
+        if (quizMode === 'blank') {
+            document.getElementById('quiz-blank-ui').style.display = 'block';
+            document.getElementById('quiz-choice-ui').style.display = 'none';
+            document.getElementById('quiz-input').value = "";
+            document.getElementById('quiz-feedback').innerText = "";
+            document.getElementById('quiz-next').style.display = 'none';
+        } else {
+            document.getElementById('quiz-blank-ui').style.display = 'none';
+            document.getElementById('quiz-choice-ui').style.display = 'block';
+            renderChoices();
+        }
+    }
+
+    function nextQuizQuestion() {
+        quizIdx++;
+        generateQuiz();
+    }
+
+    function checkBlankAnswer() {
+        const userAns = document.getElementById('quiz-input').value.trim();
+        const kanjiCorrect = stripToKanji(currentQuizItem.word);
+        const kanaCorrect = stripToKana(currentQuizItem.word);
+        const isCorrect = (userAns === kanjiCorrect || userAns === kanaCorrect);
+
+        if(isCorrect) {
+            if(isFirstTry) quizCorrectCount++;
+            document.getElementById('quiz-feedback').innerHTML = "<span style='color:green'>✨ 正確</span>";
+            document.getElementById('quiz-next').style.display = 'block';
+        } else {
+            isFirstTry = false;
+            document.getElementById('quiz-feedback').innerHTML = `<span style='color:red'>❌ 錯誤：${kanjiCorrect} (${kanaCorrect})</span>`;
+        }
+    }
+
+    function renderChoices() {
+        const container = document.getElementById('choice-container');
+        container.innerHTML = "";
+        
+        let choices = [currentQuizItem];
+        let others = vocabData.filter(i => i.id !== currentQuizItem.id);
+        
+        others.sort(() => Math.random() - 0.5);
+        choices = choices.concat(others.slice(0, 3));
+        choices.sort(() => Math.random() - 0.5);
+        
+        currentChoices = choices; // 儲存起來供「解答」按鈕使用
+
+        choices.forEach(item => {
+            const btn = document.createElement('button');
+            btn.className = 'choice-btn';
+            btn.innerHTML = formatRuby(item.word);
+            btn.onclick = () => checkChoiceAnswer(btn, item.word);
+            container.appendChild(btn);
+        });
+    }
+
+    function checkChoiceAnswer(btn, choiceWord) {
+        const isCorrect = (choiceWord === currentQuizItem.word);
+        
+        if (isCorrect) {
+            if (isFirstTry) quizCorrectCount++;
+            btn.style.background = '#4CAF50';
+            btn.style.color = 'white';
+            btn.innerHTML = '正確，下一題';
+            btn.onclick = nextQuizQuestion;
+            
+            document.querySelectorAll('.choice-btn').forEach(b => {
+                if (b !== btn) {
+                    b.disabled = true;
+                    b.style.opacity = '0.4';
+                }
+            });
+        } else {
+            isFirstTry = false;
+            btn.style.background = '#ff4d4d';
+            btn.style.color = 'white';
+            btn.innerHTML = '錯誤';
+            btn.disabled = true;
+        }
+    }
+
+    // 新增：顯示解答功能
+    function showQuizHint() {
+        const hintBox = document.getElementById('quiz-hint-box');
+        hintBox.style.display = 'block';
+        
+        if (quizMode === 'choice') {
+            hintBox.innerHTML = currentChoices.map(i => `<div><strong>${i.word}</strong>：${i.mean}</div>`).join('');
+        } else {
+            hintBox.innerHTML = `<div><strong>${currentQuizItem.word}</strong>：${currentQuizItem.mean}</div>`;
+        }
+    }
+
+    function toggleInputMode() {
+        const s = document.getElementById('single-area'), b = document.getElementById('bulk-area');
+        s.style.display = s.style.display === 'none' ? 'block' : 'none';
+        b.style.display = b.style.display === 'block' ? 'none' : 'block';
+    }
+
+    function saveWord() {
+        const w = document.getElementById('in-word').value.trim(), m = document.getElementById('in-mean').value.trim();
+        const ex = document.getElementById('in-example').value.trim(), t = document.getElementById('in-tags').value.trim();
+        const editId = document.getElementById('edit-id').value;
+        if(!w || !m) return;
+        const tags = t ? t.split(/[，,]/).map(i => i.trim()) : ["未分類"];
+        processAndSave(editId, w, m, ex, tags);
+        resetForm(); updateDropdowns();
+    }
+
+    function processAndSave(id, word, mean, example, tags) {
+        const kanji = stripToKanji(word);
+        // 修復：挖空例句時，應將包含假名括號的完整單字結構挖掉，避免渲染錯誤
+        const blanked = example ? example.replace(new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), "____") : "";
+        const payload = { 
+            id: id ? parseFloat(id) : Date.now() + Math.random(), 
+            word, mean, example, tags, blanked,
+            isFavorite: false, correctCount: 0, wrongCount: 0 
+        };
+        if(id) {
+            const idx = vocabData.findIndex(i => i.id == id);
+            payload.isFavorite = vocabData[idx].isFavorite;
+            vocabData[idx] = payload;
+        } else { vocabData.push(payload); }
+        localStorage.setItem('orange_v6', JSON.stringify(vocabData));
+    }
+
+    function saveBulkWords() {
+        const raw = document.getElementById('bulk-input').value.trim();
+        if(!raw) return;
+        raw.split('\n').forEach(line => {
+            const p = line.split('/');
+            if(p.length >= 2) processAndSave(null, p[0].trim(), p[1].trim(), p[2]?.trim() || "", p[3]?.split(',').map(t=>t.trim()) || ["匯入"]);
+        });
+        alert('匯入成功'); document.getElementById('bulk-input').value = ""; updateDropdowns();
+    }
+
+    function renderList() {
+        const container = document.getElementById('vocab-list');
+        const tagFilter = document.getElementById('list-tag-filter').value;
+        const sortVal = document.getElementById('list-sort-filter').value;
+        let list = [...vocabData];
+        if(tagFilter !== 'all') list = list.filter(i => i.tags.includes(tagFilter));
+        if(sortVal === 'fav-only') list = list.filter(i => i.isFavorite);
+        container.innerHTML = list.length ? "" : "<p style='text-align:center; opacity:0.5;'>無單字</p>";
+        list.forEach(item => {
+            const div = document.createElement('div');
+            div.className = 'list-item';
+            div.innerHTML = `<div><div>${item.tags.map(t => `<span class="tag-badge">${t}</span>`).join('')}</div><strong>${formatRuby(item.word)}</strong> - ${item.mean}<div style="font-size:12px; color:#888; margin-top:5px;">${formatRuby(item.example) || '(無例句)'}</div></div><span class="fav-star ${item.isFavorite ? 'is-fav' : ''}" onclick="toggleFav(${item.id})">★</span><div style="margin-top:10px;"><button style="width:auto; padding:4px 8px; font-size:11px; background:#4a90e2;" onclick="editWord(${item.id})">編輯</button><button style="width:auto; padding:4px 8px; font-size:11px; background:#ff4d4d;" onclick="deleteWord(${item.id})">刪除</button></div>`;
+            container.appendChild(div);
+        });
+    }
+
+    function prepareFlashcardSetup() {
+        document.getElementById('flash-setup').style.display = 'block';
+        document.getElementById('flash-display').style.display = 'none';
+        updateDropdowns();
+    }
+
+    function startFlashcard() {
+        const tag = document.getElementById('flash-tag-select').value;
+        flashItems = tag === 'all' ? [...vocabData] : vocabData.filter(i => i.tags.includes(tag));
+        if(!flashItems.length) return alert("範圍內無單字");
+        flashIdx = 0;
+        document.getElementById('flash-setup').style.display = 'none';
+        document.getElementById('flash-display').style.display = 'block';
+        updateFlashView();
+    }
+    
+    function updateFlashView() {
+        const item = flashItems[flashIdx];
+        document.getElementById('flash-progress').innerText = `進度：${flashIdx + 1} / ${flashItems.length}`;
+        document.getElementById('card-front').innerHTML = formatRuby(item.word);
+        document.getElementById('card-back-text').innerText = item.mean;
+        document.getElementById('card-example').innerHTML = formatRuby(item.example);
+        document.getElementById('main-card').classList.remove('flipped');
+    }
+    function nextCard() { flashIdx = (flashIdx + 1) % flashItems.length; updateFlashView(); }
+
+    function openExportModal() { document.getElementById('export-text').value = vocabData.map(i => `${i.word}/${i.mean}/${i.example || ''}/${i.tags.join(',')}`).join('\n'); document.getElementById('export-modal').style.display = 'flex'; }
+    function closeExportModal() { document.getElementById('export-modal').style.display = 'none'; }
+    function copyExportText() { document.getElementById('export-text').select(); document.execCommand('copy'); alert('已複製'); }
+    function toggleFav(id) { const i = vocabData.find(v => v.id === id); i.isFavorite = !i.isFavorite; localStorage.setItem('orange_v6', JSON.stringify(vocabData)); renderList(); }
+    
+    function updateDropdowns() {
+        const tags = [...new Set(vocabData.flatMap(i => i.tags))];
+        document.getElementById('tag-suggestions').innerHTML = tags.map(t => `<option value="${t}">`).join('');
+        const opts = '<option value="all">全部單字</option>' + tags.map(t => `<option value="${t}">${t}</option>`).join('');
+        document.getElementById('list-tag-filter').innerHTML = '<option value="all">所有標籤</option>' + tags.map(t => `<option value="${t}">${t}</option>`).join('');
+        document.getElementById('flash-tag-select').innerHTML = opts;
+        document.getElementById('quiz-tag-select').innerHTML = opts;
+    }
+    
+    function editWord(id) { const i = vocabData.find(v => v.id === id); document.getElementById('edit-id').value = i.id; document.getElementById('in-word').value = i.word; document.getElementById('in-mean').value = i.mean; document.getElementById('in-example').value = i.example || ''; document.getElementById('in-tags').value = i.tags.join(','); document.getElementById('cancel-edit').style.display = 'block'; showSection('add'); }
+    function resetForm() { document.getElementById('edit-id').value = ""; document.getElementById('in-word').value = ""; document.getElementById('in-mean').value = ""; document.getElementById('in-example').value = ""; document.getElementById('in-tags').value = ""; document.getElementById('cancel-edit').style.display = 'none'; }
+    function deleteWord(id) { if(confirm("刪除？")) { vocabData = vocabData.filter(i => i.id !== id); localStorage.setItem('orange_v6', JSON.stringify(vocabData)); renderList(); updateDropdowns(); } }
+
+    window.onload = updateDropdowns;
+
+    // --- PWA Service Worker 註冊 ---
+   // --- PWA Service Worker 註冊與自動更新監測 ---
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        // 這裡設定一個版本號，方便你在彈窗中顯示（建議與 sw.js 的 CACHE_NAME 保持一致）
+        const APP_VERSION = 'v7'; 
+
+        navigator.serviceWorker.register('./sw.js').then(reg => {
+            console.log('Service Worker 已註冊，版本：' + APP_VERSION);
+
+            // 監測是否有新版本
+            reg.onupdatefound = () => {
+                const installingWorker = reg.installing;
+                installingWorker.onstatechange = () => {
+                    if (installingWorker.state === 'installed') {
+                        if (navigator.serviceWorker.controller) {
+                            // 發現新版本！提示使用者
+                            alert(`發現新代版本 (${APP_VERSION})！點擊確定後將自動更新頁面。`);
+                            window.location.reload();
+                        }
+                    }
+                };
+            };
+        }).catch(err => console.log('註冊失敗: ', err));
+    });
+}
+</script>
+</body>
+</html>
